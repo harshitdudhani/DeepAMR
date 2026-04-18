@@ -4,6 +4,7 @@ from tensorflow.keras import layers, models, optimizers, callbacks
 import matplotlib.pyplot as plt
 from sklearn.metrics import confusion_matrix
 import seaborn as sns
+import pickle
 
 # 1. Hyperparameters & Settings
 # Updated classes to match RadioML2016.10a dataset specification
@@ -12,25 +13,34 @@ N_CLASSES = len(CLASSES)
 SAMPLE_LENGTH = 128 
 
 # 2. Synthetic Data Generator 
-def generate_dummy_data(n_samples=1000):
-    # Generating separable synthetic data to demonstrate >92% accuracy.
-    # Reducing the noise to prevent the highly complex model from memorizing random artifacts.
-    # When using the real RadioML2016.10a dataset, you should load the .pkl file here.
-    X = np.random.randn(n_samples, 2, SAMPLE_LENGTH) * 0.01
-    y = np.random.randint(0, N_CLASSES, n_samples)
+def load_real_data(filepath):
+    # Load the pickle file
+    with open(filepath, 'rb') as f:
+        # For Python 3, use latin1 encoding for these legacy files
+        data = pickle.load(f, encoding='latin1')
     
-    t = np.linspace(0, 1, SAMPLE_LENGTH)
-    for i in range(n_samples):
-        # Adding distinct frequency and phase characteristics per class to make data separable
-        freq = (y[i] + 1) * 3 
-        phase = y[i] * (np.pi / 4)
-        X[i, 0, :] += np.sin(2 * np.pi * freq * t + phase)
-        X[i, 1, :] += np.cos(2 * np.pi * freq * t + phase)
-        
-    # Shape: (samples, 2, 128, 1) -> Added a 4th dimension for Conv2D compatibility
+    X = []
+    lbl = []
+    
+    # The dataset is a dictionary: {(mod_type, SNR): samples}
+    for mod, snr in data.keys():
+        # You can filter by SNR here if you only want high-quality signals
+        # e.g., if snr >= 10:
+        X.append(data[(mod, snr)])
+        for i in range(data[(mod, snr)].shape[0]):
+            lbl.append(mod)
+            
+    X = np.vstack(X)
+    # Convert labels to integers
+    from sklearn.preprocessing import LabelEncoder
+    le = LabelEncoder()
+    y = le.fit_transform(lbl)
+    
+    # Reshape for your Conv2D layer: (samples, 2, 128, 1)
     X = np.expand_dims(X, axis=-1)
-    y_onehot = tf.keras.utils.to_categorical(y, num_classes=N_CLASSES)
-    return X, y_onehot
+    y_onehot = tf.keras.utils.to_categorical(y, num_classes=len(np.unique(y)))
+    
+    return X, y_onehot, le.classes_
 
 # 3. Hybrid CLDNN Model Architecture
 def build_cldnn_model(input_shape):
